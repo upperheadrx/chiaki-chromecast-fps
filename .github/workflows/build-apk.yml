@@ -1,0 +1,62 @@
+name: Build Chiaki FG APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-apk.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Reconstruct ZIP
+        run: |
+          cat chiaki-fg.part00 chiaki-fg.part01 > source.zip
+          unzip -q source.zip -d extracted
+
+      - name: Restore dependencies
+        run: |
+          git clone https://github.com/streetpea/chiaki-ng.git upstream
+          git -C upstream checkout def191b43e20712294dea77eab97b6696a145924
+          git -C upstream submodule update --init --recursive
+          cp -a extracted/chiaki-ng-main/. upstream/
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK and NDK
+        run: |
+          sdkmanager "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;28.2.13676358" \
+            "cmake;3.22.1"
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build protobuf-compiler python3-protobuf autoconf automake libtool pkg-config
+
+      - name: Build APK
+        working-directory: upstream/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chiaki-FG-v0.1
+          path: upstream/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
